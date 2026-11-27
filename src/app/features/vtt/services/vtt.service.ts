@@ -1902,7 +1902,7 @@ export class VttService {
     if (uploadError) {
       return {
         url: null,
-        error: `${uploadError.message} (Ensure 0004_vtt.sql has been run in Supabase SQL Editor, or paste an external image URL.)`,
+        error: `${uploadError.message} (Ensure 0001_schema.sql and 0002_rls.sql have been run in Supabase SQL Editor, or paste an external image URL.)`,
       };
     }
 

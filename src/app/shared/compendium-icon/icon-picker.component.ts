@@ -125,7 +125,7 @@ export class IconPickerComponent {
       this.uploadStatus.set(
         result.storedInBucket
           ? 'Uploaded to Supabase Storage (compendium-icons).'
-          : 'Loaded icon (run 0007_tree_and_node_icons.sql to enable Supabase Storage CDN).'
+          : 'Loaded icon (run 0001_schema.sql and 0002_rls.sql to enable Supabase Storage CDN).'
       );
     } finally {
       this.isUploading.set(false);

@@ -1,175 +1,66 @@
-alter table public.vtt_tokens
-  add column if not exists created_at timestamptz not null default now();
+create or replace view public.v_active_weapons
+with (security_invoker = true) as
+select *
+from public.weapons
+where is_active = true
+order by name asc;
 
-create or replace function public.is_campaign_gm(p_campaign_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(
-    public.is_admin()
-    or exists (
-      select 1
-      from public.campaigns c
-      where c.id = p_campaign_id
-        and c.gm_id = auth.uid()
-    ),
-    false
-  );
-$$;
+create or replace view public.v_active_armors
+with (security_invoker = true) as
+select *
+from public.compendium_armors
+where is_active = true
+  and coalesce((rule_hooks->>'__is_active')::boolean, true) = true;
 
-create or replace function public.is_campaign_participant(p_campaign_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(
-    public.is_admin()
-    or exists (
-      select 1
-      from public.campaigns c
-      where c.id = p_campaign_id
-        and c.gm_id = auth.uid()
-    )
-    or exists (
-      select 1
-      from public.campaign_members cm
-      where cm.campaign_id = p_campaign_id
-        and cm.user_id = auth.uid()
-    ),
-    false
-  );
-$$;
+create or replace view public.v_active_items
+with (security_invoker = true) as
+select *
+from public.compendium_items
+where is_active = true
+  and coalesce((rule_hooks->>'__is_active')::boolean, true) = true;
 
-grant execute on function public.is_campaign_gm(uuid) to authenticated;
-grant execute on function public.is_campaign_participant(uuid) to authenticated;
+create or replace view public.v_active_skill_trees
+with (security_invoker = true) as
+select
+  st.*,
+  count(pn.id) filter (where pn.is_active = true)::int as active_node_count,
+  count(pn.id) filter (where pn.is_active = true and pn.node_type = 'combat_art')::int as combat_art_count,
+  count(pn.id) filter (where pn.is_active = true and pn.node_type = 'passive_upgrade')::int as passive_count
+from public.skill_trees st
+left join public.perk_nodes pn on pn.tree_id = st.id
+where st.is_active = true
+group by st.id
+order by st.name asc;
 
-create or replace function public.is_handle_available(
-  p_handle text,
-  p_exclude_user_id uuid default null
-)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select not exists (
-    select 1
-    from public.profiles p
-    where lower(p.handle) = lower(trim(coalesce(p_handle, '')))
-      and (p_exclude_user_id is null or p.id <> p_exclude_user_id)
-  );
-$$;
+create or replace view public.v_active_perk_nodes
+with (security_invoker = true) as
+select *
+from public.perk_nodes
+where is_active = true
+order by tier asc, name asc;
 
-grant execute on function public.is_handle_available(text, uuid) to authenticated, anon;
+create or replace view public.v_active_standalone_arts
+with (security_invoker = true) as
+select *
+from public.perk_nodes
+where is_active = true
+  and tree_id is null
+order by name asc;
 
-drop policy if exists "Users can leave a campaign or GM can remove" on public.campaign_members;
-create policy "Users can leave a campaign or GM can remove"
-  on public.campaign_members for delete to authenticated
-  using (
-    auth.uid() = user_id
-    or public.is_campaign_gm(campaign_id)
-  );
+create or replace view public.v_active_keywords
+with (security_invoker = true) as
+select *
+from public.compendium_keywords
+where is_active = true
+order by term asc;
 
-drop policy if exists "Authenticated users can view encounters" on public.vtt_encounters;
-create policy "Authenticated users can view encounters"
-  on public.vtt_encounters for select to authenticated
-  using (
-    campaign_id is null
-    or public.is_campaign_participant(campaign_id)
-  );
-
-drop policy if exists "Authenticated users can update encounters" on public.vtt_encounters;
-create policy "Authenticated users can update encounters"
-  on public.vtt_encounters for update to authenticated
-  using (
-    (campaign_id is null and auth.uid() = gm_id)
-    or (campaign_id is not null and public.is_campaign_participant(campaign_id))
-  )
-  with check (
-    (campaign_id is null and auth.uid() = gm_id)
-    or (campaign_id is not null and public.is_campaign_participant(campaign_id))
-  );
-
-drop policy if exists "Authenticated users can insert encounters" on public.vtt_encounters;
-create policy "Authenticated users can insert encounters"
-  on public.vtt_encounters for insert to authenticated
-  with check (
-    public.is_admin()
-    or (
-      auth.uid() = gm_id
-      and (campaign_id is null or public.is_campaign_gm(campaign_id))
-    )
-  );
-
-drop policy if exists "Authenticated users can delete encounters" on public.vtt_encounters;
-create policy "Authenticated users can delete encounters"
-  on public.vtt_encounters for delete to authenticated
-  using (
-    auth.uid() = gm_id
-    or (campaign_id is not null and public.is_campaign_gm(campaign_id))
-  );
-
-drop policy if exists "Authenticated users can view tokens" on public.vtt_tokens;
-create policy "Authenticated users can view tokens"
-  on public.vtt_tokens for select to authenticated
-  using (
-    exists (
-      select 1
-      from public.vtt_encounters e
-      where e.id = vtt_tokens.encounter_id
-        and (e.campaign_id is null or public.is_campaign_participant(e.campaign_id))
-    )
-  );
-
-drop policy if exists "Authenticated users can update tokens" on public.vtt_tokens;
-drop policy if exists "Campaign participants can manage tokens" on public.vtt_tokens;
-create policy "Campaign participants can manage tokens"
-  on public.vtt_tokens for all to authenticated
-  using (
-    exists (
-      select 1
-      from public.vtt_encounters e
-      where e.id = vtt_tokens.encounter_id
-        and (e.campaign_id is null or public.is_campaign_participant(e.campaign_id))
-    )
-  )
-  with check (
-    exists (
-      select 1
-      from public.vtt_encounters e
-      where e.id = vtt_tokens.encounter_id
-        and (e.campaign_id is null or public.is_campaign_participant(e.campaign_id))
-    )
-  );
-
-drop policy if exists "Campaign participants can view vtt logs" on public.vtt_logs;
-create policy "Campaign participants can view vtt logs"
-  on public.vtt_logs for select to authenticated
-  using (public.is_campaign_participant(campaign_id));
-
-drop policy if exists "Campaign participants can insert vtt logs" on public.vtt_logs;
-create policy "Campaign participants can insert vtt logs"
-  on public.vtt_logs for insert to authenticated
-  with check (
-    auth.uid() is not null
-    and public.is_campaign_participant(campaign_id)
-  );
-
-drop policy if exists "Authenticated users can view vtt folders" on public.vtt_folders;
-create policy "Authenticated users can view vtt folders"
-  on public.vtt_folders for select to authenticated
-  using (public.is_campaign_participant(campaign_id));
-
-drop policy if exists "Authenticated users can view vtt roster actors" on public.vtt_roster_actors;
-create policy "Authenticated users can view vtt roster actors"
-  on public.vtt_roster_actors for select to authenticated
-  using (public.is_campaign_participant(campaign_id));
+grant select on public.v_active_weapons to authenticated, anon;
+grant select on public.v_active_armors to authenticated, anon;
+grant select on public.v_active_items to authenticated, anon;
+grant select on public.v_active_skill_trees to authenticated, anon;
+grant select on public.v_active_perk_nodes to authenticated, anon;
+grant select on public.v_active_standalone_arts to authenticated, anon;
+grant select on public.v_active_keywords to authenticated, anon;
 
 create or replace view public.v_user_campaigns
 with (security_invoker = true) as
@@ -216,15 +107,6 @@ from public.vtt_tokens t
 join public.vtt_encounters e on e.id = t.encounter_id
 where not coalesce(t.is_hidden, false)
    or t.owner_id = auth.uid()
-   or (
-     t.character_id is not null
-     and exists (
-       select 1
-       from public.characters ch
-       where ch.id = t.character_id
-         and ch.owner_id = auth.uid()
-     )
-   )
    or e.gm_id = auth.uid()
    or (e.campaign_id is not null and public.is_campaign_gm(e.campaign_id));
 
@@ -244,6 +126,128 @@ grant select on public.v_vtt_campaign_scenes to authenticated;
 grant select on public.v_visible_vtt_tokens to authenticated;
 grant select on public.v_user_assets_with_folders to authenticated;
 
+create or replace function public.soft_delete_skill_tree(p_tree_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_suffix text := '-archived-' || extract(epoch from now())::bigint::text;
+begin
+  if not public.is_admin() then
+    raise exception 'Permission denied: Admin privileges required.'
+      using errcode = '42501';
+  end if;
+
+  update public.skill_trees
+  set
+    is_active = false,
+    slug = regexp_replace(slug, '-archived-[0-9a-z]+$', '', 'i') || v_suffix
+  where id = p_tree_id;
+
+  update public.perk_nodes
+  set
+    is_active = false,
+    rule_hooks = coalesce(rule_hooks, '{}'::jsonb) || '{"__is_active": false}'::jsonb
+  where tree_id = p_tree_id;
+end;
+$$;
+
+create or replace function public.soft_delete_perk_node(p_node_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_suffix text := '-archived-' || extract(epoch from now())::bigint::text;
+begin
+  if not public.is_admin() then
+    raise exception 'Permission denied: Admin privileges required.'
+      using errcode = '42501';
+  end if;
+
+  update public.perk_nodes
+  set
+    is_active = false,
+    slug = regexp_replace(slug, '-archived-[0-9a-z]+$', '', 'i') || v_suffix,
+    rule_hooks = coalesce(rule_hooks, '{}'::jsonb) || '{"__is_active": false}'::jsonb
+  where id = p_node_id;
+end;
+$$;
+
+create or replace function public.soft_delete_weapon(p_weapon_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_suffix text := '-archived-' || extract(epoch from now())::bigint::text;
+begin
+  if not public.is_admin() then
+    raise exception 'Permission denied: Admin privileges required.'
+      using errcode = '42501';
+  end if;
+
+  update public.weapons
+  set
+    is_active = false,
+    slug = regexp_replace(slug, '-archived-[0-9a-z]+$', '', 'i') || v_suffix,
+    rule_hooks = coalesce(rule_hooks, '{}'::jsonb) || '{"__is_active": false}'::jsonb
+  where id = p_weapon_id;
+end;
+$$;
+
+create or replace function public.soft_delete_armor(p_armor_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Permission denied: Admin privileges required.'
+      using errcode = '42501';
+  end if;
+
+  update public.compendium_armors
+  set
+    is_active = false,
+    slug = regexp_replace(slug, '-archived-[a-z0-9]+$', '', 'i') || '-archived-' || substr(md5(random()::text), 1, 6),
+    rule_hooks = coalesce(rule_hooks, '{}'::jsonb) || '{"__is_active": false}'::jsonb
+  where id = p_armor_id;
+end;
+$$;
+
+create or replace function public.soft_delete_item(p_item_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Permission denied: Admin privileges required.'
+      using errcode = '42501';
+  end if;
+
+  update public.compendium_items
+  set
+    is_active = false,
+    slug = regexp_replace(slug, '-archived-[a-z0-9]+$', '', 'i') || '-archived-' || substr(md5(random()::text), 1, 6),
+    rule_hooks = coalesce(rule_hooks, '{}'::jsonb) || '{"__is_active": false}'::jsonb
+  where id = p_item_id;
+end;
+$$;
+
+grant execute on function public.soft_delete_skill_tree(uuid) to authenticated;
+grant execute on function public.soft_delete_perk_node(uuid) to authenticated;
+grant execute on function public.soft_delete_weapon(uuid) to authenticated;
+grant execute on function public.soft_delete_armor(uuid) to authenticated;
+grant execute on function public.soft_delete_item(uuid) to authenticated;
+
 create or replace function public.get_compendium_bundle()
 returns jsonb
 language sql
@@ -255,6 +259,14 @@ as $$
     when public.is_admin() then jsonb_build_object(
       'weapons', coalesce(
         (select jsonb_agg(w order by w.name asc) from public.weapons w),
+        '[]'::jsonb
+      ),
+      'armors', coalesce(
+        (select jsonb_agg(a order by a.name asc) from public.compendium_armors a),
+        '[]'::jsonb
+      ),
+      'items', coalesce(
+        (select jsonb_agg(i order by i.name asc) from public.compendium_items i),
         '[]'::jsonb
       ),
       'skillTrees', coalesce(
@@ -273,6 +285,14 @@ as $$
     else jsonb_build_object(
       'weapons', coalesce(
         (select jsonb_agg(vw order by vw.name asc) from public.v_active_weapons vw),
+        '[]'::jsonb
+      ),
+      'armors', coalesce(
+        (select jsonb_agg(va order by va.name asc) from public.v_active_armors va),
+        '[]'::jsonb
+      ),
+      'items', coalesce(
+        (select jsonb_agg(vi order by vi.name asc) from public.v_active_items vi),
         '[]'::jsonb
       ),
       'skillTrees', coalesce(
@@ -414,6 +434,38 @@ begin
   return jsonb_build_object(
     'campaign', to_jsonb(v_campaign),
     'activeSceneId', v_active_scene_id,
+    'participants', coalesce(
+      (
+        select jsonb_agg(
+          jsonb_build_object(
+            'user_id', part.user_id,
+            'display_name', part.display_name,
+            'handle', part.handle,
+            'role', part.role
+          )
+          order by part.role_sort asc, part.display_name asc
+        )
+        from (
+          select distinct on (u.user_id)
+            u.user_id,
+            coalesce(p.display_name, 'Adventurer') as display_name,
+            p.handle,
+            u.role,
+            case when u.role = 'gm' then 0 else 1 end as role_sort
+          from (
+            select v_campaign.gm_id as user_id, 'gm'::text as role
+            union all
+            select cm.user_id, 'player'::text as role
+            from public.campaign_members cm
+            where cm.campaign_id = p_campaign_id
+              and cm.user_id <> v_campaign.gm_id
+          ) u
+          left join public.profiles p on p.id = u.user_id
+          order by u.user_id, case when u.role = 'gm' then 0 else 1 end asc
+        ) part
+      ),
+      '[]'::jsonb
+    ),
     'scenes', coalesce(
       (
         select jsonb_agg(s order by s.sort_order asc, s.created_at asc)
