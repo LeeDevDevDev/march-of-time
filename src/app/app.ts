@@ -1,3 +1,4 @@
+import { NgOptimizedImage } from '@angular/common';
 import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
 import {
   NavigationEnd,
@@ -17,6 +18,7 @@ import { ToastViewportComponent } from './shared/notifications/toast-viewport.co
   selector: 'app-root',
   standalone: true,
   imports: [
+    NgOptimizedImage,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,

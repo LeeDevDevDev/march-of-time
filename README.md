@@ -1,5 +1,6 @@
 <div align="center">
-  <img src="public/hilt.svg" alt="March of Time Logo" width="72" height="72" />
+
+  ![March of Time Logo](./public/dice.svg)
 
   # March of Time
 
@@ -12,13 +13,10 @@
   [![Supabase](https://img.shields.io/badge/Supabase-Postgres_%7C_Realtime_%7C_Auth-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 
   [**Live Demo**](https://leedevdevdev.github.io/march-of-time/) · [**Report Bug**](https://github.com/LeeDevDevDev/march-of-time/issues)
+
 </div>
 
 ---
-
-<!-- TODO: Drop a hero screenshot or short gameplay GIF here! Example:
-![March of Time VTT & Action HUD](docs/screenshots/vtt-preview.png)
--->
 
 ## Overview
 
@@ -193,5 +191,4 @@ march-of-time/
 
 ## Author
 
-<!-- TODO: Add your portfolio URL, and LinkedIn/GitHub links -->
 Built by **Ronn Mico Lee** — [Portfolio]() · [GitHub](https://github.com/LeeDevDevDev) · [LinkedIn]([#](https://www.linkedin.com/in/rmicolee/))

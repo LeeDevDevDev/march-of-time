@@ -1,3 +1,4 @@
+import { NgOptimizedImage } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { sanitizeHandle } from '../../core/auth/auth.model';
@@ -6,7 +7,7 @@ import { AuthStore } from '../../core/auth/auth.store';
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, NgOptimizedImage],
   templateUrl: './login.component.html',
 })
 export class LoginComponent {
